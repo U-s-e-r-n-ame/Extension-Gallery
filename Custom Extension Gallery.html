@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extension Gallery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10131b;color:#eef3ff;font:15px system-ui,Segoe UI,sans-serif}
+header{padding:25px max(20px,calc((100% - 1050px)/2));background:#171d29;border-bottom:1px solid #303b4f}
+h1{margin:0;font-size:27px}header p,.muted{color:#9ba9c0}
+main{max-width:1050px;margin:26px auto;padding:0 18px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+button,.pick{display:inline-block;border:0;border-radius:9px;padding:10px 15px;background:#8274ff;color:white;font-weight:650;cursor:pointer}
+button.secondary{background:#252e3e;border:1px solid #3a465b}input{display:none}
+.layout{display:grid;grid-template-columns:280px 1fr;gap:16px}.panel{background:#191f2c;border:1px solid #303b4f;border-radius:14px;overflow:hidden}
+.heading{padding:14px 16px;border-bottom:1px solid #303b4f;font-weight:700}
+#list{padding:8px;max-height:620px;overflow:auto}.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;color:#eef3ff;border:1px solid transparent}
+.item:hover,.item.active{background:#252e3e;border-color:#3a465b}.thumb{width:40px;height:40px;object-fit:contain;background:#101722;border-radius:8px;padding:5px;flex:none}
+.itemname{font-weight:700}.desc{font-size:12px;color:#9ba9c0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:185px}
+.empty{padding:30px 18px;text-align:center;color:#9ba9c0}.body{padding:20px}.hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+}
+
+.hero img {
+    display: block;
+    width: 50%;
+    height: 220px;
+    object-fit: contain;
+    background: #101722;
+    border: 1px solid #3a465b;
+    border-radius: 12px;
+    padding: 16px;
+}.hero h2{margin:0}.hero p{white-space:pre-wrap;color:#9ba9c0;margin:5px 0}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1018;border:1px solid #303b4f;border-radius:10px;padding:14px;max-height:400px;overflow:auto;font:13px/1.5 Consolas,monospace}
+.status{color:#64d6a1;min-height:20px}.note{font-size:13px;color:#e8c879}
+@media(max-width:700px){.layout{grid-template-columns:1fr}#list{max-height:230px}}
+</style></head>
+<body>
+<header><h1>My Very Awesome Extension Gallery!!!</h1><p>My TurboWarp / PenguinMod extension gallery.</p></header>
+<main>
+<div class="toolbar">
+<label class="pick" for="folder">＋ Connect extension folder</label>
+<input id="folder" type="file" webkitdirectory directory multiple>
+<button id="refresh" class="secondary" disabled>Refresh</button>
+<span class="muted">Choose either the main folder or a single extension folder.</span>
+</div>
+<p class="muted">Each extension needs <code>Extension.js</code>. Its icon and description are optional.</p>
+<div class="layout">
+<aside class="panel"><div class="heading">My extensions <span id="count" style="float:right;color:#9ba9c0">0</span></div><div id="list"><div class="empty">Connect a folder to begin.</div></div></aside>
+<section class="panel"><div class="heading">Extension details</div><div id="details" class="empty">Select an extension.</div></section>
+</div></main>
+<script>
+(() => {
+const picker=document.getElementById('folder'),list=document.getElementById('list'),details=document.getElementById('details'),count=document.getElementById('count'),refresh=document.getElementById('refresh');
+let files=[],extensions=[],active=-1;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const read=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result||''));r.onerror=no;r.readAsText(f)});
+async function scan(fileList){
+ files=[...fileList];const groups=new Map();
+ for(const file of files){
+  const path=file.webkitRelativePath||file.name;
+  const parts=path.split('/').filter(Boolean);
+  if(parts.length<2) continue;
+  // Folder is the directory immediately containing the extension files.
+  const folderName=parts[parts.length-2];
+  const fileName=parts[parts.length-1];
+  const dot=fileName.lastIndexOf('.');
+  if(dot<1) continue;
+  const stem=fileName.slice(0,dot).trim().toLowerCase();
+  const ext=fileName.slice(dot+1).toLowerCase();
+  if(!['js','svg','txt'].includes(ext)) continue;
+  // Accept either the folder's own name (Extension 2.js) or the generic names.
+  const normalizedFolder=folderName.trim().toLowerCase();
+  if(stem!==normalizedFolder && stem!=='extension') continue;
+  if(!groups.has(folderName))groups.set(folderName,{name:folderName,files:{}});
+  groups.get(folderName).files[ext]=file;
+ }
+ extensions=await Promise.all([...groups.values()].filter(x=>x.files.js).map(async e=>{
+  try{e.js=await read(e.files.js);e.desc=e.files.txt?await read(e.files.txt):'No description provided.';}
+  catch(err){e.js='';e.desc='Could not read this extension.';}
+  return e;
+ }));
+ extensions.sort((a,b)=>a.name.localeCompare(b.name));active=-1;renderList();
+ details.innerHTML='<div class="empty">Select an extension.</div>';refresh.disabled=false;
+}
+function renderList(){
+ count.textContent=extensions.length;
+ if(!extensions.length){list.innerHTML='<div class="empty">No Extension.js files found. Check that you selected the correct folder.</div>';return;}
+ list.innerHTML='';
+ extensions.forEach((e,i)=>{
+  const b=document.createElement('button');b.className='item'+(i===active?' active':'');
+  const img=document.createElement('img');img.className='thumb';img.alt='';
+  if(e.files.svg)img.src=URL.createObjectURL(e.files.svg);else img.style.visibility='hidden';
+  const wrap=document.createElement('span');wrap.style.minWidth='0';
+  const name=document.createElement('div');name.className='itemname';name.textContent=e.name;
+  const desc=document.createElement('div');desc.className='desc';desc.textContent=e.desc;
+  wrap.append(name,desc);b.append(img,wrap);b.onclick=()=>show(i);list.append(b);
+ });
+}
+function show(i){
+ active=i;renderList();const e=extensions[i],icon=e.files.svg?URL.createObjectURL(e.files.svg):'';
+ details.innerHTML=`<div class="body"><div class="hero">${icon?`<img src="${icon}" alt="${esc(e.name)} icon">`:'<div class="thumb" style="width:112px;height:112px;display:grid;place-items:center;color:#9ba9c0">No SVG</div>'}<div><h2>${esc(e.name)}</h2><p>${esc(e.desc)}</p></div></div>
+ <div class="actions"><button id="copy">Copy JavaScript</button><button class="secondary" id="save">Save JS file</button><button class="secondary" id="toggle">Show source</button></div>
+ <div id="status" class="status"></div><p class="note">This gallery previews and copies extension code. It does not execute unknown JavaScript automatically.</p><pre id="source" hidden></pre></div>`;
+ document.getElementById('source').textContent=e.js;
+ document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(e.js);document.getElementById('status').textContent='Copied!';}catch{document.getElementById('status').textContent='Clipboard blocked by browser. Show source and copy it manually.';}};
+ document.getElementById('save').onclick=()=>{const url=URL.createObjectURL(new Blob([e.js],{type:'text/javascript'}));const a=document.createElement('a');a.href=url;a.download=e.name+'.js';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ document.getElementById('toggle').onclick=()=>{const s=document.getElementById('source');s.hidden=!s.hidden;document.getElementById('toggle').textContent=s.hidden?'Show source':'Hide source';};
+}
+// ===== FOLDER LOADING =====
+
+picker.addEventListener('change', () => scan(picker.files));
+
+refresh.addEventListener('click', () => scan(picker.files));
+
+let galleryDirectory = null;
+
+// Add a folder connection button
+const connectButton = document.createElement("button");
+connectButton.textContent = "📂 Connect Gallery Folder";
+connectButton.className = "secondary";
+
+document.querySelector(".toolbar").appendChild(connectButton);
+
+// IndexedDB saves the folder handle
+function openGalleryDB() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open("ExtensionGalleryDB", 1);
+
+        request.onupgradeneeded = () => {
+            request.result.createObjectStore("folders");
+        };
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function saveGalleryFolder(handle) {
+    const db = await openGalleryDB();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction("folders", "readwrite");
+
+        transaction.objectStore("folders")
+            .put(handle, "gallery");
+
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+    });
+}
+
+async function getGalleryFolder() {
+    const db = await openGalleryDB();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction("folders", "readonly");
+
+        const request = transaction
+            .objectStore("folders")
+            .get("gallery");
+
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+// Read extension folders
+async function loadExtensionsFromFolder(folder) {
+
+    extensions = [];
+
+    for await (const [folderName, directory] of folder.entries()) {
+
+        if (directory.kind !== "directory") continue;
+
+        let jsFile = null;
+        let svgFile = null;
+        let txtFile = null;
+
+        for await (const [fileName, fileHandle] of directory.entries()) {
+
+            if (fileHandle.kind !== "file") continue;
+
+            const lower = fileName.toLowerCase();
+
+            if (lower.endsWith(".js")) {
+                jsFile = await fileHandle.getFile();
+            }
+
+            if (lower.endsWith(".svg")) {
+                svgFile = await fileHandle.getFile();
+            }
+
+            if (lower.endsWith(".txt")) {
+                txtFile = await fileHandle.getFile();
+            }
+        }
+
+        if (!jsFile) continue;
+
+        extensions.push({
+            name: folderName,
+            js: await jsFile.text(),
+
+            desc: txtFile
+                ? await txtFile.text()
+                : "No description provided.",
+
+            files: {
+                js: jsFile,
+                svg: svgFile,
+                txt: txtFile
+            }
+        });
+    }
+
+    extensions.sort((a, b) =>
+        a.name.localeCompare(b.name)
+    );
+
+    active = -1;
+
+    renderList();
+
+    details.innerHTML =
+        '<div class="empty">Select an extension.</div>';
+
+    count.textContent = extensions.length;
+
+    refresh.disabled = false;
+
+    connectButton.textContent =
+        "✅ Connected: " + folder.name;
+}
+
+// Connect a folder manually
+connectButton.onclick = async () => {
+    try {
+
+        galleryDirectory = await window.showDirectoryPicker({
+            mode: "read"
+        });
+
+        await saveGalleryFolder(galleryDirectory);
+
+        await loadExtensionsFromFolder(galleryDirectory);
+
+    } catch (error) {
+
+        if (error.name !== "AbortError") {
+            alert("Folder error: " + error.message);
+            console.error(error);
+        }
+    }
+};
+
+// Automatically load previously connected folder
+async function automaticLoad() {
+
+    try {
+
+        const savedFolder = await getGalleryFolder();
+
+        if (!savedFolder) {
+            connectButton.textContent =
+                "📂 Connect Gallery Folder (First Time)";
+            return;
+        }
+
+        const permission = await savedFolder.queryPermission({
+            mode: "read"
+        });
+
+        if (permission === "granted") {
+
+            galleryDirectory = savedFolder;
+
+            await loadExtensionsFromFolder(savedFolder);
+
+        } else {
+
+            connectButton.textContent =
+                "📂 Click to Reconnect Folder";
+        }
+
+    } catch (error) {
+
+        console.error("Automatic folder loading failed:", error);
+
+        connectButton.textContent =
+            "📂 Connect Gallery Folder";
+    }
+}
+
+// Run automatically when the gallery opens
+automaticLoad();
+
+})();
+</script>
+</body>
+</html>
